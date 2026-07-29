@@ -2,9 +2,11 @@
 llm/client.py — Multi-provider LLM wrapper.
 
 Supported providers:
-  • anthropic  — Claude models via Anthropic SDK
-  • groq       — Meta / Mistral models via Groq SDK
-  • gemini     — Google Gemini models via google-genai SDK
+  - anthropic   -- Claude models via Anthropic SDK
+  - groq        -- Meta / Mistral models via Groq SDK
+  - gemini      -- Google Gemini models via google-genai SDK
+  - ollama      -- Local models via Ollama
+  - huggingface -- HF Serverless Inference via huggingface_hub
 
 IMPORTANT: This is the ONLY file that may import any LLM provider SDK.
 All other modules call LLMClient.generate() (or the module-level helpers).
@@ -23,9 +25,9 @@ from typing import Literal
 import config
 from llm.tracker import tracker
 
-Provider = Literal["anthropic", "groq", "gemini", "ollama"]
+Provider = Literal["anthropic", "groq", "gemini", "ollama", "huggingface"]
 
-_PROVIDERS: list[Provider] = ["anthropic", "groq", "gemini", "ollama"]
+_PROVIDERS: list[Provider] = ["anthropic", "groq", "gemini", "ollama", "huggingface"]
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -44,6 +46,14 @@ def _resolve_provider(provider: Provider | None) -> Provider:
             )
         
         if provider == "ollama":
+            return provider
+        if provider == "huggingface":
+            key = config.HF_TOKEN
+            if not key:
+                raise EnvironmentError(
+                    "Provider 'huggingface' is not configured: "
+                    "HF_TOKEN is missing from the environment."
+                )
             return provider
             
         key = _key_for(provider)
@@ -66,17 +76,19 @@ def _resolve_provider(provider: Provider | None) -> Provider:
 
 def _key_for(provider: Provider) -> str:
     return {
-        "anthropic": config.ANTHROPIC_API_KEY,
-        "groq":      config.GROQ_API_KEY,
-        "gemini":    config.GEMINI_API_KEY,
+        "anthropic":   config.ANTHROPIC_API_KEY,
+        "groq":        config.GROQ_API_KEY,
+        "gemini":      config.GEMINI_API_KEY,
+        "huggingface": config.HF_TOKEN,
     }[provider]
 
 
 def _env_var_for(provider: Provider) -> str:
     return {
-        "anthropic": "ANTHROPIC_API_KEY",
-        "groq":      "GROQ_API_KEY",
-        "gemini":    "GEMINI_API_KEY",
+        "anthropic":   "ANTHROPIC_API_KEY",
+        "groq":        "GROQ_API_KEY",
+        "gemini":      "GEMINI_API_KEY",
+        "huggingface": "HF_TOKEN",
     }[provider]
 
 
@@ -156,6 +168,25 @@ def _generate_ollama(prompt: str, system: str, model: str, max_tokens: int) -> t
     return content, p_tokens, c_tokens
 
 
+def _generate_huggingface(prompt: str, system: str, model: str, max_tokens: int) -> tuple[str, int, int]:
+    from huggingface_hub import InferenceClient  # local import
+
+    client = InferenceClient(api_key=config.HF_TOKEN)
+    messages: list[dict] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    response = client.chat_completion(
+        model=model,
+        messages=messages,
+        max_tokens=max_tokens,
+    )
+    content = response.choices[0].message.content
+    usage = response.usage
+    return content, usage.prompt_tokens, usage.completion_tokens
+
+
 # ── public class ──────────────────────────────────────────────────────────────
 
 class LLMClient:
@@ -214,6 +245,8 @@ class LLMClient:
             content, p, c = _generate_gemini(prompt, system, self.model, self.max_tokens)
         elif self.provider == "ollama":
             content, p, c = _generate_ollama(prompt, system, self.model, self.max_tokens)
+        elif self.provider == "huggingface":
+            content, p, c = _generate_huggingface(prompt, system, self.model, self.max_tokens)
         else:
             raise ValueError(f"Unsupported provider: {self.provider!r}")
 

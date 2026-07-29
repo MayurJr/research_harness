@@ -1,10 +1,8 @@
 # Research Harness
 
-A multi-source research agent that takes a topic, plans a web research campaign,
-fetches and extracts facts from multiple sources, verifies claims by corroboration,
-and synthesizes a structured final report.
+A highly concurrent, multi-source research agent that takes a topic, plans a web research campaign, fetches and extracts facts from multiple sources concurrently, verifies claims by corroboration, and synthesizes a structured final report.
 
-Built with Python 3.11+, Pydantic v2, FastAPI, LangGraph, Anthropic Claude, and Tavily.
+Built with Python 3.11+, Pydantic v2, FastAPI, LangGraph, and Tavily. Supports LLMs from **Anthropic, Groq, Google Gemini, Ollama, and HuggingFace**.
 
 ---
 
@@ -32,17 +30,17 @@ Built with Python 3.11+, Pydantic v2, FastAPI, LangGraph, Anthropic Claude, and 
                                         │
                                         ▼
                                  ┌─────────────┐
-                                 │    read     │
+                                 │    read     │ (Concurrent fetching)
                                  └──────┬──────┘
                                         │
                                         ▼
                                  ┌─────────────┐
-                                 │   extract   │
+                                 │   extract   │ (Concurrent batch extraction)
                                  └──────┬──────┘
                                         │
                                         ▼
                                  ┌─────────────┐
-                                 │   verify    │
+                                 │   verify    │ (sentence-transformers pre-warmed)
                                  └──────┬──────┘
                                         │
                ┌────────────────────────┴────────────────────────┐
@@ -50,12 +48,12 @@ Built with Python 3.11+, Pydantic v2, FastAPI, LangGraph, Anthropic Claude, and 
                │                                                  │
                ▼                                                  ▼
         ┌─────────────┐                                   ┌─────────────┐
-        │    plan     │◄── (narrowed query,               │  summarize  │
+        │    plan     │◄── (narrowed query,               │  summarize  │ 
         └─────────────┘     retries += 1)                 └──────┬──────┘
                                                                  │
                                                                  ▼
                                                           ┌─────────────┐
-                                                          │   report    │
+                                                          │   report    │ (Concurrent assembly)
                                                           └──────┬──────┘
                                                                  │
                                                                  ▼
@@ -85,17 +83,18 @@ research_harness/
 ├── README.md
 │
 ├── agent/
-│   ├── controller.py        # Linear pipeline (Phases 1–5)
+│   ├── controller.py        # Linear pipeline (Phases 1–5) with background pre-warming
 │   ├── graph.py             # LangGraph StateGraph (Phase 8)
 │   ├── planner.py           # LLM → ResearchPlan
-│   ├── researcher.py        # search() + read()
-│   ├── extractor.py         # Chunk → LLM → Finding[]
+│   ├── researcher.py        # Concurrent web search & fetch
+│   ├── extractor.py         # Concurrent batched chunk extraction
 │   ├── summarizer.py        # Verified findings → synthesis
-│   ├── verifier.py          # Confidence scoring & split
-│   └── report.py            # FinalReport assembly
+│   ├── verifier.py          # Confidence scoring via embeddings
+│   └── report.py            # Concurrent 2-phase FinalReport assembly
 │
 ├── llm/
-│   └── client.py            # ONLY file importing anthropic SDK
+│   ├── client.py            # Multi-provider LLM client
+│   └── tracker.py           # Token usage and cost tracking
 │
 ├── tools/
 │   ├── web_search.py        # Tavily wrapper → SearchResult[]
@@ -108,15 +107,11 @@ research_harness/
 │   ├── result.py            # Finding, FinalReport
 │   └── state.py             # GraphState TypedDict
 │
-├── storage/
-│   └── memory.py            # SQLite cache with TTL (Phase 6)
-│
-├── logs/
-│   └── run_logger.py        # Structured run logger (Phase 7)
+├── logs/                    # Output directory for token/cost tracking logs
 │
 └── tests/
-    ├── eval_questions.json  # 5–10 test topics + expected keywords
-    └── test_pipeline.py     # End-to-end graph evaluation (Phase 10)
+    ├── eval_questions.json  
+    └── test_pipeline.py     
 ```
 
 ---
@@ -131,22 +126,24 @@ research_harness/
 2. **Configure environment**
    ```bash
    cp .env.example .env
-   # Edit .env and add your ANTHROPIC_API_KEY and TAVILY_API_KEY
+   # Edit .env and add your API keys:
+   # ANTHROPIC_API_KEY, GROQ_API_KEY, GEMINI_API_KEY, HF_TOKEN, or TAVILY_API_KEY
    ```
 
 3. **Run the linear pipeline (CLI)**
    ```bash
    cd research_harness
+   # Auto-detects the first available provider:
    python -m agent.controller --topic "quantum computing advances 2024" --depth 2 --max-sources 8
+   
+   # Or specify explicitly:
+   python -m agent.controller --provider ollama --topic "quantum computing"
+   python -m agent.controller --provider huggingface --topic "quantum computing"
    ```
 
 4. **Run the FastAPI server (after Phase 9)**
    ```bash
    uvicorn app:app --reload
-   ```
-   Then POST to `http://localhost:8000/research` with JSON body:
-   ```json
-   { "topic": "AI safety", "depth": 2, "max_sources": 10 }
    ```
 
 ---
@@ -157,23 +154,22 @@ All tunables are in [`config.py`](config.py):
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLM_MODEL` | `claude-sonnet-4-6` | Anthropic model name |
-| `LLM_MAX_TOKENS` | `4096` | Max tokens per LLM response |
-| `CHUNK_SIZE_CHARS` | `6000` | Document chunk size (~1500 tokens) |
+| `DEFAULT_MODELS` | dict | Default models for anthropic, groq, gemini, ollama, huggingface |
+| `DEFAULT_MAX_TOKENS` | dict | Max output tokens respecting provider limits |
+| `CHUNK_SIZE_BY_PROVIDER` | dict | Document chunk sizes tailored to avoid HTTP 413 limits |
 | `DEDUP_SIMILARITY_THRESHOLD` | `0.85` | Claim deduplication cutoff |
 | `CONFIDENCE_THRESHOLD` | `0.5` | Verified vs low-confidence split |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence-transformer model for claim similarity |
 | `SEMANTIC_SIMILARITY_THRESHOLD` | `0.65` | Cosine similarity cutoff for corroboration |
-| `CACHE_TTL_SECONDS` | `86400` | SQLite cache TTL (24 hours) |
-| `MAX_RETRIES` | `3` | Max verify→plan retry loops |
+| `COST_PER_1K_TOKENS` | dict | Cost rates for token logging |
 
 ---
 
 ## Key Design Decisions
 
-- **LLM isolation**: Only `llm/client.py` imports the Anthropic SDK.
-- **Chunk size**: 6000 chars (~1500 tokens) balances context vs. LLM cost.
-- **Confidence**: Semantic embedding similarity (sentence-transformers) for cross-source corroboration scoring (1=0.40, 2=0.75, 3+=0.95). Falls back to SequenceMatcher if sentence-transformers is unavailable.
-- **Dedup**: SequenceMatcher ratio ≥ 0.85 removes near-identical claims.
-- **Retry loop**: Capped at `request.depth` to prevent infinite loops.
+- **Multi-Provider LLM Isolation**: Only `llm/client.py` interacts with APIs. It abstracts Anthropic, Groq, Gemini, Ollama, and HuggingFace under a unified `generate()` method.
+- **High Concurrency**: The pipeline utilizes `ThreadPoolExecutor` heavily to eliminate I/O bottlenecks. Webpage fetching, document chunk extraction, and final report assembly sections are all executed concurrently.
+- **Pre-warming**: The `all-MiniLM-L6-v2` sentence-transformer model is loaded asynchronously in a background thread early in the pipeline so it is ready instantly for the verification phase.
+- **Confidence Scoring**: Semantic embedding similarity (sentence-transformers) for cross-source corroboration scoring (1=0.40, 2=0.75, 3+=0.95). 
+- **Token & Cost Tracking**: Every LLM call logs prompt and completion tokens, categorized by phase (Planning, Extraction, Synthesis, Report Assembly). Cost is calculated dynamically and dumped to timestamped `.log` files in the `logs/` directory.
 - **Checkpointing**: SqliteSaver makes LangGraph runs resumable by `thread_id`.

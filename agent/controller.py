@@ -127,7 +127,7 @@ def run(request: ResearchRequest) -> FinalReport:
 
     # ── Dump token usage logs ─────────────────────────────────────────────
     from llm.tracker import tracker
-    log_file = tracker.dump_to_log()
+    log_file = tracker.dump_to_log(provider=_c.provider, model=_c.model)
     print(Fore.CYAN + f"\n[INFO] Token usage saved to: {log_file}")
 
     return final_report
@@ -189,7 +189,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--provider",
-        choices=["anthropic", "groq", "gemini", "ollama"],
+        choices=["anthropic", "groq", "gemini", "ollama", "huggingface"],
         default=None,
         help=(
             "LLM provider to use. If omitted, the first provider with a "
