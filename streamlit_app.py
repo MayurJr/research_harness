@@ -65,13 +65,13 @@ def format_ui_message(raw_msg: str) -> str | None:
             "2": "orange",
             "3": "violet",
             "4": "green",
-            "5": "red",
+            "5": "blue",
         }
         # e.g., "5b+6/6" starts with "5", so we use red. Or fallback to gray.
         # Actually, let's just match the first character of the step.
         color = color_map.get(step[0], "gray")
         if step.startswith("5b+6"):
-            color = "rainbow"
+            color = "violet"
         return f":{color}[**[{step}]** {text}]"
 
     # --- Goal / Topics / Queries (indented detail lines from Step 1) ---
@@ -322,13 +322,22 @@ try:
 
     with st.status("Running research…", expanded=True) as status:
 
+        import threading
+        _write_lock = threading.Lock()
+
         def _ui_sink(raw_msg: str) -> None:
             """Sink for RunLogger — formats and writes to the status container."""
-            if ctx:
-                add_script_run_ctx(ctx=ctx)
-            cleaned = format_ui_message(raw_msg)
-            if cleaned is not None:
-                status.write(cleaned)
+            try:
+                if ctx:
+                    add_script_run_ctx(ctx=ctx)
+                cleaned = format_ui_message(raw_msg)
+                if cleaned is not None:
+                    with _write_lock:
+                        status.write(cleaned)
+            except Exception:
+                # Thread context may be invalid; fall back to stderr silently
+                import sys
+                print(raw_msg, file=sys.stderr)
 
         logger = RunLogger(sink=_ui_sink)
         final_report = run_pipeline(request, logger=logger)

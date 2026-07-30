@@ -25,7 +25,7 @@ DEFAULT_MODELS: dict[str, str] = {
     "groq":        os.getenv("GROQ_MODEL",      "groq/compound"),
     "gemini":      os.getenv("GEMINI_MODEL",     "gemini-2.0-flash"),
     "ollama":      os.getenv("OLLAMA_MODEL",     "qwen2.5:3b"),
-    "huggingface": os.getenv("HF_MODEL",         "meta-llama/Llama-3.1-8B-Instruct:deepinfra"),
+    "huggingface": os.getenv("HF_MODEL",         "Qwen/Qwen2.5-3B-Instruct:featherless-ai"),
 }
 
 # ── Per-provider max output tokens ────────────────────────────────────────────
@@ -64,9 +64,9 @@ CHUNK_SIZE_BY_PROVIDER: dict[str, int] = {
 DEDUP_SIMILARITY_THRESHOLD: float = 0.85  # SequenceMatcher ratio
 
 # ── Verification ─────────────────────────────────────────────────────────────
-CONFIDENCE_THRESHOLD: float = float(os.getenv("CONFIDENCE_THRESHOLD", "0.5"))
+CONFIDENCE_THRESHOLD: float = float(os.getenv("CONFIDENCE_THRESHOLD", "0.45"))
 CONFIDENCE_BY_SOURCES: dict[int, float] = {
-    1: 0.40,
+    1: 0.50,   # single-source: borderline — passes default threshold
     2: 0.75,
 }
 CONFIDENCE_MULTI: float = 0.95         # 3+ agreeing sources

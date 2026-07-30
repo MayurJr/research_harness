@@ -343,7 +343,7 @@ def create(
     limitations = fut_limitations.result()
 
     # ── Phase 2: sections that depend on synthesis (all independent) ──────
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         fut_summary = pool.submit(
             client.generate,
             _EXEC_SUMMARY_PROMPT.format(topic=topic, synthesis=synthesis),

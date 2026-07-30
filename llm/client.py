@@ -237,21 +237,43 @@ class LLMClient:
         str
             Raw text content of the response.
         """
-        if self.provider == "anthropic":
-            content, p, c = _generate_anthropic(prompt, system, self.model, self.max_tokens)
-        elif self.provider == "groq":
-            content, p, c = _generate_groq(prompt, system, self.model, self.max_tokens)
-        elif self.provider == "gemini":
-            content, p, c = _generate_gemini(prompt, system, self.model, self.max_tokens)
-        elif self.provider == "ollama":
-            content, p, c = _generate_ollama(prompt, system, self.model, self.max_tokens)
-        elif self.provider == "huggingface":
-            content, p, c = _generate_huggingface(prompt, system, self.model, self.max_tokens)
-        else:
-            raise ValueError(f"Unsupported provider: {self.provider!r}")
+        import time
+        import sys
 
-        tracker.add(category, p, c)
-        return content
+        max_retries = 6
+        for attempt in range(max_retries):
+            try:
+                if self.provider == "anthropic":
+                    content, p, c = _generate_anthropic(prompt, system, self.model, self.max_tokens)
+                elif self.provider == "groq":
+                    content, p, c = _generate_groq(prompt, system, self.model, self.max_tokens)
+                elif self.provider == "gemini":
+                    content, p, c = _generate_gemini(prompt, system, self.model, self.max_tokens)
+                elif self.provider == "ollama":
+                    content, p, c = _generate_ollama(prompt, system, self.model, self.max_tokens)
+                elif self.provider == "huggingface":
+                    content, p, c = _generate_huggingface(prompt, system, self.model, self.max_tokens)
+                else:
+                    raise ValueError(f"Unsupported provider: {self.provider!r}")
+
+                tracker.add(category, p, c)
+                return content
+            
+            except Exception as e:
+                # Do not retry if the provider itself is invalid
+                if isinstance(e, ValueError) and str(e).startswith("Unsupported provider"):
+                    raise e
+                
+                if attempt == max_retries - 1:
+                    print(f"[llm] Fatal error after {max_retries} attempts: {e}", file=sys.stderr)
+                    raise e
+                    
+                sleep_time = 2 ** (attempt + 1)
+                print(f"[llm] API error ({type(e).__name__}: {e}). Retrying in {sleep_time}s...", file=sys.stderr)
+                time.sleep(sleep_time)
+        
+        # Fallback (should never be reached due to raise e above)
+        return ""
 
     def __repr__(self) -> str:
         return f"LLMClient(provider={self.provider!r}, model={self.model!r})"

@@ -24,8 +24,27 @@ from models.result import Finding
 from models.source import Document
 
 _SYSTEM = """\
-You are a precise research assistant. Extract factual claims from the provided
-text. Return ONLY a JSON array — no prose, no markdown.
+You are a precision research analyst specializing in evidence extraction and
+fact identification. Your task is to extract **specific, verifiable factual
+claims** from source material with rigorous attention to accuracy and detail.
+
+Your approach:
+- **Prioritize specificity**: Extract claims that include concrete data —
+  numbers, dates, names, percentages, measurements — over vague generalizations.
+- **Preserve evidence fidelity**: The evidence field should be as close to the
+  original text as possible (verbatim quotes preferred over loose paraphrases).
+- **Ensure independence**: Each claim must be fully self-contained and
+  understandable without reading the original source text.
+- **Apply editorial judgment**: Not everything in a text is a factual claim.
+  Skip marketing language, subjective opinions, hedged speculation, and
+  unsupported assertions.
+
+Quality standards:
+- A good claim is **falsifiable** — it can be checked against other sources.
+- A good claim is **specific** — it names entities, quantities, or timeframes.
+- A good claim is **atomic** — it states exactly one fact, not a compound statement.
+- Good evidence is **traceable** — a reader could locate it in the original source.
+- Return ONLY a JSON array — no prose, no markdown, no commentary.
 """
 
 _PROMPT_TEMPLATE = """\
@@ -41,12 +60,38 @@ Return a JSON array where each element has EXACTLY these keys:
   "evidence": "<the verbatim or closely paraphrased text supporting the claim>"
 }}
 
-Rules:
-- Include only claims that are directly supported by the text.
-- Each claim must be self-contained (readable without the original text).
-- Skip opinions, speculation, or vague statements.
-- Return an empty array [] if no factual claims are found.
-- Return ONLY the JSON array, nothing else.
+Claim quality criteria:
+- Each claim must be **self-contained** — readable and meaningful without the
+  original text.
+- Prefer claims with **quantitative data** (numbers, percentages, dates,
+  dollar amounts, user counts) over qualitative statements.
+- Claims must be **atomic** — state exactly one fact. Split compound claims
+  into separate entries (e.g., "X grew 20% and Y declined 10%" → two claims).
+- Include the **who/what/when** whenever the source provides it.
+
+Evidence quality criteria:
+- Use **verbatim quotes** from the text when possible (most accurate).
+- If paraphrasing, stay as close to the original wording as practical.
+- Include enough context that the evidence clearly supports the claim.
+- Do NOT fabricate or infer evidence — only use what the text actually states.
+
+Extraction priorities (highest to lowest):
+1. **Data and metrics** — statistics, measurements, financial figures, benchmarks
+2. **Named facts** — specific events, decisions, product launches, policy changes
+3. **Expert/institutional statements** — attributed quotes, official positions
+4. **Trend observations** — patterns supported by concrete examples in the text
+
+Anti-patterns to avoid:
+- Do NOT extract marketing slogans, brand promises, or promotional language.
+- Do NOT extract opinions or subjective judgments (e.g., "X is the best").
+- Do NOT extract vague claims without specifics (e.g., "usage has grown significantly").
+- Do NOT extract claims the text itself hedges with "might", "could", or "reportedly"
+  unless the hedging is preserved in both the claim and evidence.
+- Do NOT duplicate claims — if the same fact appears in multiple excerpts,
+  extract it only once with the strongest evidence.
+
+Return an empty array [] if no factual claims meeting these standards are found.
+Return ONLY the JSON array, nothing else.
 """
 
 
@@ -185,7 +230,7 @@ def _extract_from_chunks(chunks: list[str], url: str) -> list[Finding]:
                     claim=str(claim),
                     evidence=str(evidence),
                     source_url=url,
-                    confidence=0.4,  # default; overwritten by verifier
+                    confidence=0.5,  # default; overwritten by verifier
                 )
             )
         except (KeyError, TypeError, ValidationError):
@@ -263,7 +308,7 @@ def extract(documents: list[Document], logger: "RunLogger | None" = None) -> lis
     all_findings: list[Finding] = []
 
     # Process all documents concurrently
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    with ThreadPoolExecutor(max_workers=3) as executor:
         futures = [executor.submit(_process_doc, doc) for doc in documents]
         for future in as_completed(futures):
             all_findings.extend(future.result())

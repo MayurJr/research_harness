@@ -7,9 +7,9 @@ falling back to SequenceMatcher if sentence-transformers is unavailable.
 Confidence scoring:
   - 3+ sources agree on a claim → 0.95
   - 2 sources agree             → 0.75
-  - 1 source (unique)           → 0.40
+  - 1 source (unique)           → 0.50
 
-Split on config.CONFIDENCE_THRESHOLD (default 0.5):
+Split on config.CONFIDENCE_THRESHOLD (default 0.45):
   - verified        : confidence >= threshold
   - low_confidence  : confidence <  threshold
 """
@@ -145,16 +145,19 @@ def check(
     threshold = config.SEMANTIC_SIMILARITY_THRESHOLD
     confidence_threshold = config.CONFIDENCE_THRESHOLD
 
-    # Adaptive logic:
-    if max_sources >= 5:
+    # Adaptive logic — relax thresholds when source count is too low for
+    # meaningful cross-source corroboration.
+    if parsed_sources <= 3:
+        # Very few sources: corroboration is structurally unlikely.
+        # Aggressively relax so single-source claims can pass.
+        threshold = 0.45
+        confidence_threshold = 0.40
+    elif max_sources >= 5:
         success_rate = parsed_sources / max_sources if max_sources > 0 else 0
-        if success_rate <= 0.5:
-            # e.g. out of 5, 3 failed (success rate 40%). Keep strict.
-            pass
-        else:
-            # Relax constraints for better verification yield
-            threshold = 0.50  # Lower semantic threshold (default 0.65) to group more claims
-            confidence_threshold = 0.45  # Lower verification threshold (default 0.50)
+        if success_rate > 0.5:
+            # Moderate relaxation for decent parse rates
+            threshold = 0.50
+            confidence_threshold = 0.45
 
     claims = [f.claim for f in findings]
     sim_matrix = _compute_similarity_matrix(claims)

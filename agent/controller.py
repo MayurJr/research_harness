@@ -119,7 +119,7 @@ def run(request: ResearchRequest, logger: RunLogger | None = None) -> FinalRepor
         )
 
     # ── Step 5: Verify ────────────────────────────────────────────────────
-    logger.log(Fore.GREEN + Style.BRIGHT + f"\n[5/6] Verifying {len(findings)} findings...")
+    logger.log(Fore.CYAN + Style.BRIGHT + f"\n[5/6] Verifying {len(findings)} findings...")
     verified, low_confidence = verifier.check(
         findings,
         max_sources=request.max_sources,
@@ -136,7 +136,7 @@ def run(request: ResearchRequest, logger: RunLogger | None = None) -> FinalRepor
         synthesis_input = low_confidence
 
     # ── Step 5b+6: Synthesize & assemble report (2-phase concurrent) ─────
-    logger.log(Fore.WHITE + Style.BRIGHT + "\n[5b+6/6] Synthesizing & assembling report concurrently...")
+    logger.log(Fore.MAGENTA + Style.BRIGHT + "\n[5b+6/6] Synthesizing & assembling report concurrently...")
     final_report = report.create(
         verified=synthesis_input,
         low_confidence=low_confidence if verified else [],

@@ -6,6 +6,7 @@ __pycache__/
 .idea/
 .vscode/
 cache/
-logs/
+logs/*
+!logs/run_logger.py
 *.log
 reports/
