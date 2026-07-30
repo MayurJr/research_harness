@@ -25,7 +25,7 @@ DEFAULT_MODELS: dict[str, str] = {
     "groq":        os.getenv("GROQ_MODEL",      "groq/compound"),
     "gemini":      os.getenv("GEMINI_MODEL",     "gemini-2.0-flash"),
     "ollama":      os.getenv("OLLAMA_MODEL",     "qwen2.5:3b"),
-    "huggingface": os.getenv("HF_MODEL",         "Qwen/Qwen2.5-3B-Instruct:featherless-ai"),
+    "huggingface": os.getenv("HF_MODEL",         "meta-llama/Llama-3.1-8B-Instruct:deepinfra"),
 }
 
 # ── Per-provider max output tokens ────────────────────────────────────────────
@@ -81,6 +81,9 @@ SEMANTIC_SIMILARITY_THRESHOLD: float = float(
 SQLITE_DB_PATH: str = os.getenv("SQLITE_DB_PATH", "research_cache.db")
 CACHE_TTL_SECONDS: int = int(os.getenv("CACHE_TTL_SECONDS", "86400"))
 CACHE_SIMILARITY_THRESHOLD: float = 0.90
+
+# ── Report Output ─────────────────────────────────────────────────────────────
+REPORT_OUTPUT_DIR: str = os.getenv("REPORT_OUTPUT_DIR", "reports")
 
 # ── LangGraph ────────────────────────────────────────────────────────────────
 MAX_RETRIES: int = 3

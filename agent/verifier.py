@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import sys
 from difflib import SequenceMatcher
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from logs.run_logger import RunLogger
 
 import numpy as np
 
@@ -29,11 +32,16 @@ _embedding_model: Optional[object] = None
 _embedding_ready: bool = False
 
 
-def _get_embedding_model():
+def _get_embedding_model(logger: "RunLogger | None" = None):
     """Load the sentence-transformer model once and cache it."""
     global _embedding_model, _embedding_ready
     if _embedding_ready:
         return _embedding_model
+
+    from logs.run_logger import RunLogger
+
+    if logger is None:
+        logger = RunLogger()
 
     try:
         import os
@@ -49,20 +57,20 @@ def _get_embedding_model():
 
         from sentence_transformers import SentenceTransformer
 
-        print(f"  [verifier] Loading embedding model: {config.EMBEDDING_MODEL!r} ...")
+        logger.log(f"  [verifier] Loading embedding model: {config.EMBEDDING_MODEL!r} ...")
         try:
             _embedding_model = SentenceTransformer(config.EMBEDDING_MODEL)
         except (OSError, ConnectionError, Exception) as net_err:
             # Model weights may be cached but a secondary network check failed;
             # retry in offline mode.
-            print(
+            logger.log(
                 f"  [verifier] Online load failed ({net_err}); "
                 f"retrying with cached model..."
             )
             _embedding_model = SentenceTransformer(
                 config.EMBEDDING_MODEL, local_files_only=True
             )
-        print("  [verifier] Embedding model loaded OK")
+        logger.log("  [verifier] Embedding model loaded OK")
     except Exception as exc:
         print(
             f"  [verifier] WARNING: Could not load sentence-transformers "
@@ -111,6 +119,8 @@ def _score_confidence(source_count: int) -> float:
 
 def check(
     findings: list[Finding],
+    max_sources: int = 0,
+    parsed_sources: int = 0,
 ) -> tuple[list[Finding], list[Finding]]:
     """
     Group findings by semantic claim similarity and assign confidence scores.
@@ -119,6 +129,10 @@ def check(
     ----------
     findings:
         Findings extracted from documents (with default confidence 0.4).
+    max_sources:
+        The maximum number of sources requested.
+    parsed_sources:
+        The actual number of sources successfully parsed.
 
     Returns
     -------
@@ -129,6 +143,19 @@ def check(
         return [], []
 
     threshold = config.SEMANTIC_SIMILARITY_THRESHOLD
+    confidence_threshold = config.CONFIDENCE_THRESHOLD
+
+    # Adaptive logic:
+    if max_sources >= 5:
+        success_rate = parsed_sources / max_sources if max_sources > 0 else 0
+        if success_rate <= 0.5:
+            # e.g. out of 5, 3 failed (success rate 40%). Keep strict.
+            pass
+        else:
+            # Relax constraints for better verification yield
+            threshold = 0.50  # Lower semantic threshold (default 0.65) to group more claims
+            confidence_threshold = 0.45  # Lower verification threshold (default 0.50)
+
     claims = [f.claim for f in findings]
     sim_matrix = _compute_similarity_matrix(claims)
 
@@ -158,7 +185,7 @@ def check(
         canonical = findings[cluster[0]].model_copy(update={"confidence": confidence})
         scored.append(canonical)
 
-    verified = [f for f in scored if f.confidence >= config.CONFIDENCE_THRESHOLD]
-    low_confidence = [f for f in scored if f.confidence < config.CONFIDENCE_THRESHOLD]
+    verified = [f for f in scored if f.confidence >= confidence_threshold]
+    low_confidence = [f for f in scored if f.confidence < confidence_threshold]
 
     return verified, low_confidence

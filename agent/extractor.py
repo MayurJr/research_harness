@@ -13,6 +13,10 @@ from __future__ import annotations
 import json
 import re
 from difflib import SequenceMatcher
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from logs.run_logger import RunLogger
 
 import config
 from llm.client import get_client
@@ -209,7 +213,7 @@ def _deduplicate(findings: list[Finding]) -> list[Finding]:
     return unique
 
 
-def extract(documents: list[Document]) -> list[Finding]:
+def extract(documents: list[Document], logger: "RunLogger | None" = None) -> list[Finding]:
     """
     Extract and deduplicate findings from a list of documents.
 
@@ -221,6 +225,8 @@ def extract(documents: list[Document]) -> list[Finding]:
     ----------
     documents:
         Parsed documents to process.
+    logger:
+        Optional :class:`RunLogger` for capturing pipeline output.
 
     Returns
     -------
@@ -230,6 +236,10 @@ def extract(documents: list[Document]) -> list[Finding]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from urllib.parse import urlparse
     from colorama import Fore
+    from logs.run_logger import RunLogger
+
+    if logger is None:
+        logger = RunLogger()
 
     provider = get_client().provider
     chunk_size = config.CHUNK_SIZE_BY_PROVIDER.get(provider, config.CHUNK_SIZE_CHARS)
@@ -244,7 +254,7 @@ def extract(documents: list[Document]) -> list[Finding]:
 
         # Transparency log
         domain = urlparse(doc.url).netloc
-        print(Fore.YELLOW + f"        - [{domain}] Chunked into {len(chunks)} paragraphs. BM25 selected top {len(top_chunks)} for query: {query!r}")
+        logger.log(Fore.YELLOW + f"        - [{domain}] Chunked into {len(chunks)} paragraphs. BM25 selected top {len(top_chunks)} for query: {query!r}")
 
         # 3. Single batched LLM call per document (all top chunks combined)
         doc_findings = _extract_from_chunks(top_chunks, doc.url)

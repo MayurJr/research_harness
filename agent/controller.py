@@ -12,8 +12,11 @@ CLI usage (from the research_harness/ directory):
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
 import textwrap
+from datetime import datetime, timezone
 from collections import Counter
 from urllib.parse import urlparse
 
@@ -21,14 +24,19 @@ from colorama import Fore, Style, init
 
 init(autoreset=True)
 
+# Ensure stdout can handle Unicode (e.g. ⚠) on Windows charmap consoles
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 import config
 from agent import extractor, planner, report, researcher, verifier
 from llm.client import set_provider
+from logs.run_logger import RunLogger
 from models.plan import ResearchRequest
 from models.result import FinalReport
 
 
-def run(request: ResearchRequest) -> FinalReport:
+def run(request: ResearchRequest, logger: RunLogger | None = None) -> FinalReport:
     """
     Execute the full linear research pipeline.
 
@@ -36,40 +44,47 @@ def run(request: ResearchRequest) -> FinalReport:
     ----------
     request:
         The research request specifying topic, depth, and source limit.
+    logger:
+        Optional :class:`RunLogger` for capturing pipeline output.
+        Defaults to a ``RunLogger(sink=print)`` so CLI behaviour is
+        unchanged.
 
     Returns
     -------
     FinalReport
         The fully assembled research report.
     """
+    if logger is None:
+        logger = RunLogger()
+
     # ── Announce active provider ──────────────────────────────────────────
     from llm.client import get_client as _gc
     _c = _gc()
-    print(f"\n  Provider : {_c.provider.upper()}  |  Model: {_c.model}")
+    logger.log(f"\n  Provider : {_c.provider.upper()}  |  Model: {_c.model}")
 
     # ── Step 1: Plan ──────────────────────────────────────────────────────
-    print(Fore.BLUE + Style.BRIGHT + f"\n[1/6] Planning research for: {request.topic!r}")
+    logger.log(Fore.BLUE + Style.BRIGHT + f"\n[1/6] Planning research for: {request.topic!r}")
     plan = planner.create(request)
-    print(Fore.BLUE + f"      Goal   : {plan.goal}")
-    print(Fore.BLUE + f"      Topics : {', '.join(plan.subtopics)}")
-    print(Fore.BLUE + f"      Queries: {', '.join(plan.queries)}")
+    logger.log(Fore.BLUE + f"      Goal   : {plan.goal}")
+    logger.log(Fore.BLUE + f"      Topics : {', '.join(plan.subtopics)}")
+    logger.log(Fore.BLUE + f"      Queries: {', '.join(plan.queries)}")
 
     # ── Step 2: Search ────────────────────────────────────────────────────
-    print(Fore.CYAN + Style.BRIGHT + f"\n[2/6] Searching the web ({len(plan.queries)} queries, max {request.max_sources} sources)...")
+    logger.log(Fore.CYAN + Style.BRIGHT + f"\n[2/6] Searching the web ({len(plan.queries)} queries, max {request.max_sources} sources)...")
     search_results = researcher.search(plan, max_sources=request.max_sources)
-    print(Fore.CYAN + f"      Found {len(search_results)} unique search results:")
+    logger.log(Fore.CYAN + f"      Found {len(search_results)} unique search results:")
     for i, r in enumerate(search_results, 1):
         domain = urlparse(r.url).netloc
         title = (r.title[:60] + "...") if len(r.title) > 60 else r.title
-        print(Fore.CYAN + f"        {i}. [{domain}] {title}")
+        logger.log(Fore.CYAN + f"        {i}. [{domain}] {title}")
 
     # ── Step 3: Read ──────────────────────────────────────────────────────
-    print(Fore.MAGENTA + Style.BRIGHT + f"\n[3/6] Fetching & parsing {len(search_results)} pages...")
+    logger.log(Fore.MAGENTA + Style.BRIGHT + f"\n[3/6] Fetching & parsing {len(search_results)} pages...")
     documents = researcher.read(search_results)
-    print(Fore.MAGENTA + f"      Successfully parsed {len(documents)} documents:")
+    logger.log(Fore.MAGENTA + f"      Successfully parsed {len(documents)} documents:")
     for i, doc in enumerate(documents, 1):
         title = (doc.title[:60] + "...") if len(doc.title) > 60 else doc.title
-        print(Fore.MAGENTA + f"        {i}. {title or 'Untitled'} ({len(doc.content)} chars)")
+        logger.log(Fore.MAGENTA + f"        {i}. {title or 'Untitled'} ({len(doc.content)} chars)")
 
     if not documents:
         raise RuntimeError(
@@ -77,26 +92,26 @@ def run(request: ResearchRequest) -> FinalReport:
         )
 
     # ── Step 4: Extract ───────────────────────────────────────────────────
-    print(Fore.YELLOW + Style.BRIGHT + f"\n[4/6] Extracting findings from {len(documents)} documents...")
+    logger.log(Fore.YELLOW + Style.BRIGHT + f"\n[4/6] Extracting findings from {len(documents)} documents...")
 
     # Pre-warm the embedding model in the background while extraction runs
     import threading
     _warmup_thread = threading.Thread(
-        target=verifier._get_embedding_model, daemon=True
+        target=lambda: verifier._get_embedding_model(logger=logger), daemon=True
     )
     _warmup_thread.start()
 
-    findings = extractor.extract(documents)
+    findings = extractor.extract(documents, logger=logger)
 
     # Ensure model is ready before verification
     _warmup_thread.join()
 
-    print(Fore.YELLOW + f"      Extracted {len(findings)} unique findings.")
+    logger.log(Fore.YELLOW + f"      Extracted {len(findings)} unique findings.")
     
     # Show finding distribution
     source_counts = Counter([urlparse(f.source_url).netloc for f in findings])
     for domain, count in source_counts.most_common():
-        print(Fore.YELLOW + f"        - {domain}: {count} findings")
+        logger.log(Fore.YELLOW + f"        - {domain}: {count} findings")
 
     if not findings:
         raise RuntimeError(
@@ -104,31 +119,45 @@ def run(request: ResearchRequest) -> FinalReport:
         )
 
     # ── Step 5: Verify ────────────────────────────────────────────────────
-    print(Fore.GREEN + Style.BRIGHT + f"\n[5/6] Verifying {len(findings)} findings...")
-    verified, low_confidence = verifier.check(findings)
-    print(Fore.GREEN + f"      Verified (corroborated) : {len(verified)}")
-    print(Fore.GREEN + f"      Low-confidence (single) : {len(low_confidence)}")
+    logger.log(Fore.GREEN + Style.BRIGHT + f"\n[5/6] Verifying {len(findings)} findings...")
+    verified, low_confidence = verifier.check(
+        findings,
+        max_sources=request.max_sources,
+        parsed_sources=len(documents)
+    )
+    logger.log(Fore.GREEN + f"      Verified (corroborated) : {len(verified)}")
+    logger.log(Fore.GREEN + f"      Low-confidence (single) : {len(low_confidence)}")
 
     # ── Fallback: use all findings if none were cross-source corroborated ─
     synthesis_input = verified
     if not verified and low_confidence:
-        print(Fore.GREEN + Style.BRIGHT + "\n      ⚠ No cross-source corroboration found.")
-        print(Fore.GREEN + "        Falling back to all single-source findings for synthesis.")
+        logger.log(Fore.GREEN + Style.BRIGHT + "\n      ⚠ No cross-source corroboration found.")
+        logger.log(Fore.GREEN + "        Falling back to all single-source findings for synthesis.")
         synthesis_input = low_confidence
 
     # ── Step 5b+6: Synthesize & assemble report (2-phase concurrent) ─────
-    print(Fore.WHITE + Style.BRIGHT + "\n[5b+6/6] Synthesizing & assembling report concurrently...")
+    logger.log(Fore.WHITE + Style.BRIGHT + "\n[5b+6/6] Synthesizing & assembling report concurrently...")
     final_report = report.create(
         verified=synthesis_input,
         low_confidence=low_confidence if verified else [],
         topic=request.topic,
     )
-    print(Fore.WHITE + Style.BRIGHT + "      Report assembled OK")
+    logger.log(Fore.WHITE + Style.BRIGHT + "      Report assembled OK")
+
+    # ── Save markdown report to disk ──────────────────────────────────────
+    from agent.exporter import export_markdown
+
+    os.makedirs(config.REPORT_OUTPUT_DIR, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "_", request.topic.lower()).strip("_")[:60]
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    md_path = os.path.join(config.REPORT_OUTPUT_DIR, f"{slug}_{ts}.md")
+    saved_path = export_markdown(final_report, md_path)
+    logger.log(Fore.GREEN + f"\n[INFO] Markdown report saved to: {saved_path}")
 
     # ── Dump token usage logs ─────────────────────────────────────────────
     from llm.tracker import tracker
     log_file = tracker.dump_to_log(provider=_c.provider, model=_c.model)
-    print(Fore.CYAN + f"\n[INFO] Token usage saved to: {log_file}")
+    logger.log(Fore.CYAN + f"[INFO] Token usage saved to: {log_file}")
 
     return final_report
 

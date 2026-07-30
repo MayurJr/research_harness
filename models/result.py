@@ -23,15 +23,24 @@ class Finding(BaseModel):
 class FinalReport(BaseModel):
     """The finished research report."""
 
-    summary: str = Field(..., description="Executive summary paragraph.")
+    summary: str = Field(..., description="Executive summary paragraph (markdown-formatted).")
     sections: dict[str, str] = Field(
         ...,
         description=(
-            "Ordered report sections. "
-            "Keys: 'Background', 'Key Findings', 'Evidence', 'Limitations', etc."
+            "Ordered report sections (markdown-formatted). "
+            "Keys: 'Background', 'Key Findings', 'Evidence', "
+            "'Analysis & Discussion', 'Future Outlook', 'Limitations', 'References'."
         ),
     )
     citations: list[str] = Field(
         default_factory=list,
         description="Deduplicated list of source URLs cited in the report.",
     )
+    full_markdown: str = Field(
+        default="",
+        description=(
+            "Complete assembled markdown document combining all sections. "
+            "Ready for export to .md, .pdf, or .docx."
+        ),
+    )
+
