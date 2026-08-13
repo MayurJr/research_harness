@@ -96,10 +96,67 @@ Return ONLY the JSON array, nothing else.
 
 
 def _strip_fences(text: str) -> str:
+    """Extract the JSON array/object from the LLM response.
+
+    Handles chain-of-thought reasoning, ``<think>`` blocks, and markdown
+    code fences that may surround the actual JSON payload.
+    """
     text = text.strip()
+
+    # 1. Remove <think>…</think> blocks
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+    # 2. Remove markdown code fences
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*```$", "", text)
-    return text.strip()
+    text = text.strip()
+
+    # 3. Already starts with JSON?
+    if text and text[0] in ("{", "["):
+        return text
+
+    # 4. Locate the outermost JSON structure by brace/bracket depth
+    #    (supports both arrays and objects)
+    start = -1
+    open_ch, close_ch = "{", "}"
+    brace_pos = text.find("{")
+    bracket_pos = text.find("[")
+
+    if brace_pos == -1 and bracket_pos == -1:
+        return text
+
+    if bracket_pos != -1 and (brace_pos == -1 or bracket_pos < brace_pos):
+        start = bracket_pos
+        open_ch, close_ch = "[", "]"
+    else:
+        start = brace_pos
+
+    depth = 0
+    in_string = False
+    escape = False
+    end = start
+    for i in range(start, len(text)):
+        ch = text[i]
+        if escape:
+            escape = False
+            continue
+        if ch == "\\":
+            escape = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+
+    return text[start : end + 1].strip()
 
 
 def _chunk_text(text: str, chunk_size: int = config.CHUNK_SIZE_CHARS) -> list[str]:

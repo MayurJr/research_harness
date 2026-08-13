@@ -80,11 +80,62 @@ positional order. Return ONLY the JSON object.
 
 
 def _strip_fences(text: str) -> str:
-    """Remove markdown code fences if the LLM added them despite instructions."""
+    """Extract the JSON object from the LLM response.
+
+    Handles several common failure modes:
+    1. Markdown code fences wrapping JSON.
+    2. Chain-of-thought / "thinking" text before (and sometimes after) the JSON.
+    3. ``<think>…</think>`` blocks produced by reasoning models.
+
+    The strategy is: strip fences first, then — if the result still isn't
+    valid JSON — locate the outermost ``{…}`` block using brace-depth
+    tracking so that nested objects are preserved.
+    """
     text = text.strip()
+
+    # 1. Remove <think>…</think> blocks (some reasoning models wrap CoT here)
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+    # 2. Remove markdown code fences
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*```$", "", text)
-    return text.strip()
+    text = text.strip()
+
+    # 3. If the result already starts with '{', assume it's JSON
+    if text.startswith("{"):
+        return text
+
+    # 4. Otherwise, extract the outermost {…} by tracking brace depth
+    start = text.find("{")
+    if start == -1:
+        return text  # no JSON object found — let the caller raise
+
+    depth = 0
+    in_string = False
+    escape = False
+    end = start
+    for i in range(start, len(text)):
+        ch = text[i]
+        if escape:
+            escape = False
+            continue
+        if ch == "\\":
+            escape = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+
+    return text[start : end + 1].strip()
 
 
 def create(request: ResearchRequest) -> ResearchPlan:

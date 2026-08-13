@@ -171,78 +171,456 @@ def format_ui_message(raw_msg: str) -> str | None:
     return msg
 
 
+# ── Theme management ──────────────────────────────────────────────────────────
+if "dark_mode" not in st.session_state:
+    st.session_state.dark_mode = True
+
+is_dark = st.session_state.dark_mode
+
 # ── Custom CSS ────────────────────────────────────────────────────────────────
-st.markdown(
+if is_dark:
+    _tv = """
+        --bg-primary: #0e1117;
+        --bg-sidebar: #161b22;
+        --bg-card: #1a1f2e;
+        --bg-input: #0d1117;
+        --text-primary: #e6edf3;
+        --text-secondary: #8b949e;
+        --text-muted: #6e7681;
+        --accent: #8b5cf6;
+        --accent-light: #a78bfa;
+        --accent-bg: rgba(139, 92, 246, 0.12);
+        --border-subtle: rgba(255, 255, 255, 0.06);
+        --border-accent: rgba(139, 92, 246, 0.35);
+        --card-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+        --step-hover-bg: rgba(139, 92, 246, 0.12);
+        --tip-bg: rgba(34, 197, 94, 0.08);
+        --tip-border: rgba(34, 197, 94, 0.2);
+        --tip-color: #4ade80;
     """
+    _light_overrides = ""
+else:
+    _tv = """
+        --bg-primary: #f7f8fa;
+        --bg-sidebar: #f0f2f5;
+        --bg-card: #ffffff;
+        --bg-input: #f3f4f6;
+        --text-primary: #1a1a2e;
+        --text-secondary: #6b7280;
+        --text-muted: #9ca3af;
+        --accent: #7c3aed;
+        --accent-light: #8b5cf6;
+        --accent-bg: rgba(124, 58, 237, 0.08);
+        --border-subtle: rgba(0, 0, 0, 0.08);
+        --border-accent: rgba(124, 58, 237, 0.25);
+        --card-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+        --step-hover-bg: rgba(124, 58, 237, 0.08);
+        --tip-bg: rgba(34, 197, 94, 0.06);
+        --tip-border: rgba(34, 197, 94, 0.15);
+        --tip-color: #16a34a;
+    """
+    _light_overrides = """
+    .stApp {
+        background-color: #f7f8fa !important;
+    }
+    section[data-testid="stSidebar"],
+    section[data-testid="stSidebar"] > div:first-child {
+        background-color: #f0f2f5 !important;
+    }
+    .stSelectbox > div > div,
+    div[data-testid="stNumberInput"] input {
+        background-color: #ffffff !important;
+        color: #1a1a2e !important;
+    }
+    .stTextArea textarea {
+        background-color: #f3f4f6 !important;
+        color: #1a1a2e !important;
+    }
+    h1, h2, h3, h4, h5, h6, p, span, label, div {
+        color: #1a1a2e;
+    }
+    section[data-testid="stSidebar"] h1,
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3,
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] span,
+    section[data-testid="stSidebar"] label {
+        color: #1a1a2e !important;
+    }
+    """
+
+st.markdown(
+    f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 
-    html, body, [class*="css"] {
+    :root {{
+        {_tv}
+    }}
+
+    html, body, [class*="css"] {{
         font-family: 'Inter', sans-serif;
-    }
+    }}
 
-    .main .block-container {
-        padding-top: 2rem;
-        max-width: 960px;
-    }
+    /* ── Main container ── */
+    .main .block-container {{
+        padding-top: 1.5rem;
+        max-width: 920px;
+    }}
 
-    /* Metric cards */
-    div[data-testid="stMetric"] {
-        background: linear-gradient(135deg, #1e1e2e 0%, #2a2a40 100%);
-        border: 1px solid rgba(255, 255, 255, 0.06);
+    /* ── Sidebar ── */
+    section[data-testid="stSidebar"] > div:first-child {{
+        padding-top: 1.25rem;
+        background: var(--bg-sidebar);
+    }}
+
+    /* ── Sidebar header ── */
+    .sidebar-header {{
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+    }}
+
+    .sidebar-logo {{
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #7c3aed, #a78bfa);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.5rem;
+        flex-shrink: 0;
+        box-shadow: 0 2px 12px rgba(139, 92, 246, 0.3);
+    }}
+
+    .sidebar-title {{
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: var(--text-primary);
+        line-height: 1.2;
+    }}
+
+    .sidebar-subtitle {{
+        font-size: 0.72rem;
+        color: var(--text-secondary);
+        margin-top: 2px;
+    }}
+
+    /* ── Section headers ── */
+    .section-header {{
+        text-transform: uppercase;
+        font-size: 0.65rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        color: var(--accent) !important;
+        margin: 1.25rem 0 0.6rem;
+        padding-left: 0.15rem;
+    }}
+
+    /* ── Pipeline steps ── */
+    .pipeline-steps {{
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }}
+
+    .pipeline-step {{
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.45rem 0.6rem;
+        border-radius: 10px;
+        transition: background 0.2s;
+        cursor: default;
+    }}
+
+    .pipeline-step:hover {{
+        background: var(--step-hover-bg);
+    }}
+
+    .step-number {{
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.62rem;
+        font-weight: 700;
+        flex-shrink: 0;
+    }}
+
+    .step-icon {{
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: var(--accent-bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }}
+
+    .step-text {{
+        font-size: 0.78rem;
+        line-height: 1.35;
+        color: var(--text-secondary);
+    }}
+
+    .step-text strong {{
+        color: var(--text-primary);
+        font-weight: 500;
+    }}
+
+    /* ── Tip box ── */
+    .tip-box {{
+        background: var(--tip-bg);
+        border: 1px solid var(--tip-border);
+        border-radius: 10px;
+        padding: 0.7rem 0.85rem;
+        font-size: 0.76rem;
+        color: var(--text-secondary);
+        margin-top: 1rem;
+        line-height: 1.45;
+    }}
+
+    .tip-icon {{
+        color: var(--tip-color);
+        font-weight: 600;
+    }}
+
+    /* ── Hero section ── */
+    .hero-container {{
+        text-align: center;
+        padding: 1.5rem 0 0.5rem;
+    }}
+
+    .hero-icon-circle {{
+        width: 88px;
+        height: 88px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #7c3aed 0%, #a78bfa 50%, #c4b5fd 100%);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 1.25rem;
+        font-size: 2.5rem;
+        box-shadow: 0 8px 32px rgba(139, 92, 246, 0.3);
+    }}
+
+    .hero-title {{
+        font-size: 2.1rem;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin-bottom: 0.4rem;
+        line-height: 1.25;
+    }}
+
+    .hero-title .accent {{
+        background: linear-gradient(135deg, #7c3aed, #a78bfa);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }}
+
+    .hero-subtitle {{
+        font-size: 0.95rem;
+        color: var(--text-secondary);
+        margin-bottom: 1.75rem;
+    }}
+
+    /* ── Input card ── */
+    .main div[data-testid="stVerticalBlockBorderWrapper"] {{
+        border-color: var(--border-accent) !important;
+        border-radius: 16px !important;
+        background: var(--bg-card) !important;
+        box-shadow: 0 0 40px rgba(139, 92, 246, 0.06);
+    }}
+
+    .input-label {{
+        text-align: center;
+        color: var(--accent-light) !important;
+        font-weight: 500;
+        font-size: 0.92rem;
+        margin-bottom: 0.35rem !important;
+    }}
+
+    .char-counter {{
+        text-align: right;
+        color: var(--text-muted) !important;
+        font-size: 0.78rem;
+        margin-top: -6px !important;
+        padding-right: 4px;
+    }}
+
+    /* ── Text area ── */
+    .stTextArea label {{
+        display: none !important;
+    }}
+
+    .stTextArea textarea {{
+        background: var(--bg-input) !important;
+        border: 1px solid var(--border-subtle) !important;
+        border-radius: 10px !important;
+        color: var(--text-primary) !important;
+        font-size: 0.88rem !important;
+        padding: 0.7rem 1rem !important;
+        min-height: 80px;
+    }}
+
+    .stTextArea textarea:focus {{
+        border-color: var(--accent) !important;
+        box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.2) !important;
+    }}
+
+    .stTextArea textarea::placeholder {{
+        color: var(--text-muted) !important;
+    }}
+
+    /* ── Primary button ── */
+    button[data-testid="baseButton-primary"] {{
+        background: linear-gradient(135deg, #7c3aed, #8b5cf6, #a78bfa) !important;
+        border: none !important;
+        border-radius: 12px !important;
+        padding: 0.6rem 2rem !important;
+        font-weight: 600 !important;
+        font-size: 0.95rem !important;
+        letter-spacing: 0.02em;
+        box-shadow: 0 4px 20px rgba(139, 92, 246, 0.35) !important;
+        transition: all 0.3s ease !important;
+        color: #fff !important;
+    }}
+
+    button[data-testid="baseButton-primary"]:hover {{
+        box-shadow: 0 6px 28px rgba(139, 92, 246, 0.5) !important;
+        transform: translateY(-1px);
+    }}
+
+    button[data-testid="baseButton-primary"]:disabled {{
+        background: linear-gradient(135deg, #3a3a4a, #4a4a5a) !important;
+        box-shadow: none !important;
+        opacity: 0.5;
+    }}
+
+    /* ── Footer ── */
+    .footer-text {{
+        text-align: center;
+        color: var(--text-muted);
+        font-size: 0.82rem;
+        margin-top: 1.25rem;
+        padding-bottom: 2rem;
+    }}
+
+    .footer-text .check {{
+        color: var(--accent-light);
+        margin-right: 0.25rem;
+    }}
+
+    /* ── Metric cards ── */
+    div[data-testid="stMetric"] {{
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
         border-radius: 12px;
         padding: 1rem 1.25rem;
-        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
-    }
+        box-shadow: var(--card-shadow);
+    }}
 
-    div[data-testid="stMetric"] label {
-        color: #a0a0b8 !important;
+    div[data-testid="stMetric"] label {{
+        color: var(--text-secondary) !important;
         font-weight: 500;
         letter-spacing: 0.03em;
-    }
+    }}
 
-    div[data-testid="stMetric"] [data-testid="stMetricValue"] {
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] {{
         font-size: 2.2rem !important;
         font-weight: 700;
-    }
+    }}
 
-    /* Expander styling */
-    details[data-testid="stExpander"] {
-        border: 1px solid rgba(255, 255, 255, 0.08);
+    /* ── Expander styling ── */
+    details[data-testid="stExpander"] {{
+        border: 1px solid var(--border-subtle);
         border-radius: 10px;
         margin-bottom: 0.5rem;
-    }
+    }}
 
-    /* Sidebar styling */
-    section[data-testid="stSidebar"] > div:first-child {
-        padding-top: 2rem;
-    }
-
-    /* Status container */
-    div[data-testid="stStatusWidget"] {
+    /* ── Status container ── */
+    div[data-testid="stStatusWidget"] {{
         border-radius: 10px;
-    }
+    }}
+
+    /* ── Theme toggle button styling ── */
+    .theme-btn button {{
+        background: var(--accent-bg) !important;
+        border: 1px solid var(--border-accent) !important;
+        border-radius: 8px !important;
+        font-size: 0.8rem !important;
+        padding: 0.3rem 0.6rem !important;
+        color: var(--text-secondary) !important;
+    }}
+    .theme-btn button:hover {{
+        background: var(--step-hover-bg) !important;
+        border-color: var(--accent) !important;
+    }}
+
+    /* ── Light mode overrides ── */
+    {_light_overrides}
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-# ── Sidebar controls ─────────────────────────────────────────────────────────
+# ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.image(
-        "https://em-content.zobj.net/source/twitter/376/microscope_1f52c.png",
-        width=64,
+    # ── Header ──
+    st.markdown(
+        """
+        <div class="sidebar-header">
+            <div class="sidebar-logo">🔬</div>
+            <div>
+                <div class="sidebar-title">Research Harness</div>
+                <div class="sidebar-subtitle">AI-powered deep research pipeline</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    st.title("Research Harness")
-    st.caption("AI-powered deep research pipeline")
 
-    st.divider()
+    # ── Pipeline Overview ──
+    st.markdown(
+        '<p class="section-header">PIPELINE OVERVIEW</p>',
+        unsafe_allow_html=True,
+    )
 
-    topic = st.text_input(
-        "Research Topic",
-        value="",
-        placeholder="e.g. quantum computing",
-        help="The topic to research. Be as specific or broad as you like.",
+    _steps = [
+        ("🔎", "Plan subtopics and", "search queries"),
+        ("🌐", "Search the web for", "relevant sources"),
+        ("📄", "Fetch &amp; parse", "source documents"),
+        ("⚡", "Extract factual findings", "(BM25 + LLM)"),
+        ("✅", "Verify findings via", "cross-source corroboration"),
+        ("📝", "Synthesize a", "comprehensive report"),
+    ]
+
+    _steps_html = '<div class="pipeline-steps">'
+    for i, (icon, line1, line2) in enumerate(_steps, 1):
+        _steps_html += f"""
+        <div class="pipeline-step">
+            <div class="step-number">{i}</div>
+            <div class="step-icon">{icon}</div>
+            <div class="step-text"><strong>{line1}</strong><br>{line2}</div>
+        </div>"""
+    _steps_html += "</div>"
+
+    st.markdown(_steps_html, unsafe_allow_html=True)
+
+    # ── Configuration ──
+    st.markdown(
+        '<p class="section-header">CONFIGURATION</p>',
+        unsafe_allow_html=True,
     )
 
     provider = st.selectbox(
@@ -258,7 +636,7 @@ with st.sidebar:
             "Depth",
             min_value=1,
             max_value=5,
-            value=2,
+            value=3,
             help="Research depth (1 = shallow, 5 = deep).",
         )
     with col2:
@@ -266,37 +644,87 @@ with st.sidebar:
             "Max Sources",
             min_value=1,
             max_value=50,
-            value=8,
+            value=10,
             help="Maximum number of web sources to fetch.",
         )
 
-    st.divider()
-
-    run_button = st.button(
-        "🚀  Research",
-        use_container_width=True,
-        type="primary",
-        disabled=not topic.strip(),
-    )
-
-# ── Main area ─────────────────────────────────────────────────────────────────
-if not run_button:
+    # ── Tip ──
     st.markdown(
         """
-        ## 🔬 Welcome to the Research Harness
-
-        Configure your research parameters in the sidebar and click
-        **Research** to start the pipeline.
-
-        The system will:
-        1. **Plan** subtopics and search queries
-        2. **Search** the web for relevant sources
-        3. **Fetch & parse** source documents
-        4. **Extract** factual findings (BM25 + LLM)
-        5. **Verify** findings via cross-source corroboration
-        6. **Synthesize** a comprehensive research report
+        <div class="tip-box">
+            <span class="tip-icon">💡 Tip:</span> Higher depth explores more
+            subtopics. More sources improve coverage.
+        </div>
         """,
+        unsafe_allow_html=True,
     )
+
+    # ── Dark / Light mode toggle ──
+    st.divider()
+    _toggle_cols = st.columns([1, 3, 1])
+    with _toggle_cols[1]:
+        _toggle_label = "☀️  Light Mode" if is_dark else "🌙  Dark Mode"
+        if st.button(_toggle_label, use_container_width=True, key="theme_toggle"):
+            st.session_state.dark_mode = not st.session_state.dark_mode
+            st.rerun()
+
+
+# ── Main area — Hero ──────────────────────────────────────────────────────────
+st.markdown(
+    """
+    <div class="hero-container">
+        <div class="hero-icon-circle">🔬</div>
+        <div class="hero-title">Welcome to the <span class="accent">Research Harness</span></div>
+        <div class="hero-subtitle">Enter a research topic below and let AI handle the rest.</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ── Main area — Input card ────────────────────────────────────────────────────
+_c1, _c2, _c3 = st.columns([1, 2, 1])
+with _c2:
+    with st.container(border=True):
+        st.markdown(
+            '<p class="input-label">What do you want to research?</p>',
+            unsafe_allow_html=True,
+        )
+        topic = st.text_area(
+            "Research Topic",
+            value="",
+            placeholder="e.g. quantum computing, impact of AI in healthcare, future of renewable energy...",
+            max_chars=500,
+            height=100,
+            label_visibility="collapsed",
+        )
+        st.markdown(
+            f'<p class="char-counter">{len(topic)} / 500</p>',
+            unsafe_allow_html=True,
+        )
+
+    # ── Start Research button (centred, narrower than card) ──
+    st.write("")
+    _b1, _b2, _b3 = st.columns([1, 2, 1])
+    with _b2:
+        run_button = st.button(
+            "✨ Start Research",
+            use_container_width=True,
+            type="primary",
+            disabled=not topic.strip(),
+        )
+
+# ── Footer ────────────────────────────────────────────────────────────────────
+st.markdown(
+    """
+    <div class="footer-text">
+        <span class="check">✓</span>
+        The system will follow a 6-step research pipeline to deliver high-quality insights.
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+if not run_button:
     st.stop()
 
 # ── Run the pipeline ──────────────────────────────────────────────────────────
